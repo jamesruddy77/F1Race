@@ -32,3 +32,19 @@ test('empty circuits are handled', () => {
   assert.equal(track.length,0);
   assert.equal(E.at(track,0),null);
 });
+
+test('cockpit, gloves and gate meshes contain finite triangles', () => {
+  const cockpit=E.cockpit();
+  for(const mesh of [cockpit.fixed,cockpit.wheel,E.gate()]){
+    assert.ok(mesh.data.length>0);
+    assert.equal(mesh.data.length%27,0);
+    assert.ok(mesh.data.every(Number.isFinite));
+  }
+});
+
+test('all arcade zones can be built into a circuit', () => {
+  const track=E.circuit(points,75);
+  const objects=['boost','hazard','slick','slow','gate','rumble'].map((type,i)=>({type,u:(i+1)/8}));
+  const world=E.staticWorld(track,12,objects,0,[.25,.5,.75]);
+  assert.ok(world.data.every(Number.isFinite));
+});
