@@ -14,3 +14,10 @@ body.immersive-mode .topbar{display:none}
 body.immersive-mode .hud-top{top:5%}
 .ready-banner{position:absolute;top:23%;left:50%;transform:translateX(-50%);background:#142027dd;border:1px solid #ffffff35;border-radius:10px;padding:12px 20px;font-weight:750;white-space:nowrap}
 @media(max-width:760px){.menu-screen .hero-copy{width:100%}.menu-screen .hero-copy h1{font-size:clamp(54px,13vw,90px)}}
+.gear-box{border-left:1px solid #ffffff32;margin-left:5px;padding-left:12px;display:grid;text-align:center;line-height:1}
+.gear-box b{font-size:24px;color:var(--accent)}.gear-box small{font-size:8px;letter-spacing:1px;margin-top:4px;color:#a6b8bf}
+.touch-drive{display:none;position:absolute;inset:auto 3% 4%;justify-content:space-between;align-items:end;pointer-events:none}
+.touch-drive>div{display:flex;gap:8px}.touch-drive button{pointer-events:auto;touch-action:none;user-select:none;border:1px solid #ffffff55;background:#17252bcc;color:#fff;border-radius:14px;width:62px;height:60px;font-size:19px;font-weight:800}
+.touch-drive button.gas{background:#d6f35ad9;color:#17200d}.touch-drive button:active{filter:brightness(1.25)}
+#instruments{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+@media(pointer:coarse){.touch-drive{display:flex}.drive-help{display:none}.race-hud .speed-box{bottom:19%;left:3%;padding:8px 12px}.speed-box strong{font-size:30px}}
