@@ -10,11 +10,14 @@ Design a circuit in 2D and race it in a first-person 3D cockpit. Play solo again
 
 1. Select **Play** and drag on the design canvas to draw a closed circuit.
 2. Adjust width and corner smoothing. Select **Elevation / ramp** and click a control point to change its height.
-3. Choose a scenery preset under **Track settings**. Countryside, forest, desert, city, snowy mountains and futuristic environments generate around the circuit.
-4. Place a start line, checkpoints and arcade zones. The first manually placed checkpoint replaces the defaults.
-5. Select **Preview & race**, then **Start race**. Hold **W / ↑** to accelerate, **S / ↓** to brake, and **A / D** or **← / →** to steer. Press **Esc** to pause controls. Touch devices have on-screen controls.
+3. Choose **Place jump ramp**, set its height and angle under **Track settings**, then click the track where the ramp should begin. Use **Remove ramp** to remove it. The example circuit includes a jump.
+4. Choose a scenery preset under **Track settings**. Countryside, forest, desert, city, snowy mountains and futuristic environments generate around the circuit.
+5. Place a start line, checkpoints and arcade zones. The first manually placed checkpoint replaces the defaults.
+6. Select **Preview & race**, then **Start race**. Hold **W / ↑** to accelerate, **S / ↓** to brake, and **A / D** or **← / →** to steer. In the air, steering rolls the car and acceleration or braking adjusts pitch. Press **Esc** to pause controls. Touch devices have on-screen controls.
 
-Walls keep cars on the course. Collision force and direction affect damage and wheel loss. The car diagram shows remaining condition and missing wheels. To repair, drive slowly into the blue pit bay on the right just after the start line and stay below 25 km/h for three seconds. Camera shake can be adjusted in Settings. The podium shows the top three finishers with an animated camera and confetti.
+Every circuit has a marked pit entry on the right after the start line, a separate lane, garages and an exit. Stop in the blue service area below 25 km/h for 2.5 seconds to repair. A failed engine cannot drive. Use **Tow to pit** for a timed recovery and replacement. Severe crashes can also require a tow.
+
+The component panel tracks the engine, nose, wings, left and right bodywork, each tire and each suspension. Impacts damage the contacted area. Airborne cars can rotate and tumble on landing. Severe crashes can show a non-graphic driver ejection, while damaged engines produce smoke and failure produces a brief flash. Camera shake can be adjusted in Settings. The podium shows the top three finishers with an animated camera and confetti.
 
 **Save JSON** downloads the circuit and stores the last saved circuit in browser storage. **Load** imports a circuit. **Undo edit** reverses recent edits.
 
@@ -34,6 +37,7 @@ Run a local server from the project folder with `python -m http.server 8000`, th
 | --- | --- |
 | `engine.js` | Circuit sampling, procedural meshes and WebGL rendering |
 | `race.js` | Driving, collisions, damage, pit repairs and race ordering |
+| `vehicle.js` | Component health, vehicle performance and driver motion |
 | `rooms.js` | Online rooms and host/guest race updates |
 | `game.js` | Editor, interface, cockpit and podium |
 | `styles.css`, `extras.css` | Responsive interface styling |
@@ -46,4 +50,4 @@ node --test tests/*.test.cjs
 
 ## Prototype scope
 
-The driving and damage systems use simplified arcade physics. Online play is peer-to-peer and depends on the room host.
+The driving, airborne motion and driver ragdoll use simplified arcade physics. Online play is peer-to-peer and depends on the room host.

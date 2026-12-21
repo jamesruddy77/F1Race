@@ -60,7 +60,7 @@ class RaceRoom {
         let member=this.members.find(x=>x.id===c.peer);if(member)member.ready=!!m.value;
         this.broadcastLobby();this.cb.change(this);
       }else if(m.type==='input'&&this.sim){
-        let v=m.value||{};this.inputs[c.peer]={gas:!!v.gas,brake:!!v.brake,steer:Math.max(-1,Math.min(1,Number(v.steer)||0))};
+        let v=m.value||{};this.inputs[c.peer]={gas:!!v.gas,brake:!!v.brake,tow:!!v.tow,steer:Math.max(-1,Math.min(1,Number(v.steer)||0))};
       }
     }else{
       if(m.type==='lobby'){

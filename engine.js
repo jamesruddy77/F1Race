@@ -70,7 +70,34 @@ const Race3D = (() => {
     return {x:mix(p.x,q.x,t),z:mix(p.z,q.z,t),y:mix(p.y,q.y,t),dx:d[0],dz:d[2],s};
   }
   function nearest(track,x,z){let best=Infinity,hit=null;for(let p of track.samples){let d=(p.x-x)**2+(p.z-z)**2;if(d<best){best=d;hit=p;}}return {p:hit,d:Math.sqrt(best)};}
+  function project(track,x,z){
+    let a=track.samples,best=Infinity,s=0;
+    for(let i=0;i<a.length;i++){
+      let p=a[i],q=a[(i+1)%a.length],dx=q.x-p.x,dz=q.z-p.z;
+      let t=clamp(((x-p.x)*dx+(z-p.z)*dz)/(dx*dx+dz*dz||1),0,1);
+      let d=(x-p.x-t*dx)**2+(z-p.z-t*dz)**2;
+      if(d<best){best=d;s=p.s+t*((i===a.length-1?track.length:q.s)-p.s);}
+    }
+    return {p:at(track,s),d:Math.sqrt(best)};
+  }
   function edge(p,w,h=0){return [p.x+p.dz*w,p.y+h,p.z-p.dx*w];}
+  const smoothStep=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+  function pitOffset(width,s){
+    let blend=smoothStep(s/14)*(1-smoothStep((s-36)/16));
+    return -width/2+1.5-6.5*blend;
+  }
+  function rampLength(r){return clamp(r.height/Math.tan(r.angle*Math.PI/180),1,40);}
+  function rampAt(track,ramps,s){
+    let best=null;
+    for(let r of ramps||[]){
+      let d=((s-r.u*track.length)%track.length+track.length)%track.length,len=rampLength(r);
+      if(d<=len){
+        let height=r.height*d/len;
+        if(!best||height>best.height)best={height,angle:Math.atan(r.height/len),remaining:len-d};
+      }
+    }
+    return best;
+  }
   const biomes={
     countryside:{ground:'#66865c',patch:['#719165','#607e56'],leaf:'#51774b',hill:'#56735e'},
     forest:{ground:'#526f4e',patch:['#5d7954','#496746'],leaf:'#355e3d',hill:'#45654d'},
@@ -79,7 +106,7 @@ const Race3D = (() => {
     snow:{ground:'#c6d4d7',patch:['#d5e0df','#aabfc8'],leaf:'#426b66',hill:'#8aa4b0'},
     future:{ground:'#465968',patch:['#526676','#3b505f'],leaf:'#4d8190',hill:'#506b7e'}
   };
-  function staticWorld(track,width,objects,start,checks,biome='countryside'){
+  function staticWorld(track,width,objects,start,checks,biome='countryside',ramps=[]){
     let m=new Mesh(),half=width/2;
     let env=biomes[biome]||biomes.countryside;
     // Tessellation keeps distance fog smooth across the ground.
@@ -157,6 +184,8 @@ const Race3D = (() => {
         if(p.y>.3)m.quad(edge(p,side*(half+.85),.04),edge(q,side*(half+.85),.04),edge(q,side*(half+.85),-.7-q.y),edge(p,side*(half+.85),-.7-p.y),'#777b70');
       }
       for(let side of [-1,1]){
+        let pitS=((p.s-start*track.length+track.length)%track.length);
+        if(side===-1&&pitS<52)continue;
         let w=side*(half+1.05);
         let wall=Math.floor(p.s/12)%5===0?'#347783':'#a9b2ac';
         m.quad(edge(p,w,0),edge(q,w,0),edge(q,w,.78),edge(p,w,.78),wall);
@@ -174,11 +203,43 @@ const Race3D = (() => {
         m.quad(edge(p,a,.11),edge(q,a,.11),edge(q,b,.11),edge(p,b,.11),(j+row)%2?'#e9eee9':'#252c32');
       }
     }
-    // Pit service bay beside the start line, inside the course walls.
-    for(let s=8;s<24;s+=2){
-      let a=at(track,start*track.length+s),b=at(track,start*track.length+s+2),lane=-(half-1.65);
-      m.quad(edge(a,lane-1.25,.12),edge(b,lane-1.25,.12),edge(b,lane+1.25,.12),edge(a,lane+1.25,.12),'#477f86');
-      if(s%4===0)m.quad(edge(a,lane-1.2,.14),edge(a,lane+1.2,.14),edge(at(track,b.s-.9),lane+1.2,.14),edge(at(track,b.s-.9),lane-1.2,.14),'#d8d8be');
+    // Separate pit lane with a tapered entry and exit, outer barrier and service garages.
+    for(let s=0;s<52;s+=1){
+      let a=at(track,start*track.length+s),b=at(track,start*track.length+s+1);
+      let u=pitOffset(width,s),v=pitOffset(width,s+1);
+      m.quad(edge(a,u-1.9,.13),edge(b,v-1.9,.13),edge(b,v+1.9,.13),edge(a,u+1.9,.13),'#52656a');
+      m.quad(edge(a,u-1.9,.16),edge(b,v-1.9,.16),edge(b,v-1.74,.16),edge(a,u-1.74,.16),'#e6e8d5');
+      if(s%4<2)m.quad(edge(a,u+1.65,.16),edge(b,v+1.65,.16),edge(b,v+1.82,.16),edge(a,u+1.82,.16),'#e6e8d5');
+      m.quad(edge(a,u-2.15,.12),edge(b,v-2.15,.12),edge(b,v-2.15,.85),edge(a,u-2.15,.85),'#a0b3b2');
+      if(s>=21&&s<=32&&s%3===0)m.quad(edge(a,u-1.6,.18),edge(a,u+1.6,.18),edge(b,v+1.6,.18),edge(b,v-1.6,.18),'#55aeb0');
+    }
+    for(let s=17;s<=37;s+=10){
+      let p=at(track,start*track.length+s),e=edge(p,-half-10),yaw=Math.atan2(p.dx,p.dz);
+      m.box(e[0],p.y-.4,e[2],4,3.8,8,'#40525a',yaw);
+      m.box(e[0],p.y+3.4,e[2],4.6,.32,8.6,'#b8c6c3',yaw);
+      let f=edge(p,-half-7.9);m.box(f[0],p.y+.1,f[2],.16,2.7,6,'#3d858b',yaw);
+    }
+    {
+      let p=at(track,start*track.length+2),yaw=Math.atan2(p.dx,p.dz),e=edge(p,-half-3.8);
+      m.box(e[0],p.y-.4,e[2],.18,3.8,.18,'#708588',yaw);
+      m.box(e[0],p.y+2.4,e[2],2.6,1.05,.18,'#256e77',yaw);
+      let glyphs=['111101110','111010111','111010010'];
+      for(let k=0;k<3;k++)for(let j=0;j<9;j++)if(glyphs[k][j]==='1'){
+        let lx=(k-1)*.66+(j%3-1)*.15,lz=-.12,yy=p.y+3.15-Math.floor(j/3)*.22;
+        m.box(e[0]+Math.cos(yaw)*lx+Math.sin(yaw)*lz,yy,e[2]-Math.sin(yaw)*lx+Math.cos(yaw)*lz,.13,.18,.04,'#e6f1dd',yaw);
+      }
+    }
+    // Ramp tops and solid side faces share the same profile as the simulation.
+    for(let r of ramps){
+      let len=rampLength(r),steps=Math.ceil(len);
+      for(let i=0;i<steps;i++){
+        let a=at(track,r.u*track.length+len*i/steps),b=at(track,r.u*track.length+len*(i+1)/steps);
+        let ha=r.height*i/steps+.17,hb=r.height*(i+1)/steps+.17,w=half*.58;
+        m.quad(edge(a,-w,ha),edge(b,-w,hb),edge(b,w,hb),edge(a,w,ha),i%3===0?'#e0ad52':'#ad792c');
+        for(let side of [-1,1])m.quad(edge(a,side*w,.1),edge(b,side*w,.1),edge(b,side*w,hb),edge(a,side*w,ha),'#8c642e');
+      }
+      let end=at(track,r.u*track.length+len);
+      m.quad(edge(end,-half*.58,.1),edge(end,half*.58,.1),edge(end,half*.58,r.height+.17),edge(end,-half*.58,r.height+.17),'#79572d');
     }
     // Starting grid boxes and distance boards.
     for(let j=0;j<8;j++){
@@ -325,6 +386,19 @@ const Race3D = (() => {
     arm.oval(0,-.69,0,.078,.10,.068,'#e1dfd0');
     return {body,arm};
   }
+  function smoke(){
+    let m=new Mesh();
+    for(let i=0;i<5;i++){
+      let a=i*2.4,r=i? .38:0;
+      m.oval(Math.cos(a)*r,i*.08,Math.sin(a)*r,.42,.36,.42,i%2?'#6c7375':'#858a89',8,6);
+    }
+    return m;
+  }
+  function flash(){
+    let m=new Mesh();m.oval(0,0,0,.55,.55,.55,'#ffb746',12,8);
+    for(let i=0;i<7;i++){let a=i*2*Math.PI/7;m.oval(Math.sin(a)*.5,.12,Math.cos(a)*.5,.25,.3,.25,'#f17a32',8,6);}
+    return m;
+  }
   function gate(){
     let m=new Mesh();
     m.box(0,0,0,3.6,.22,.7,'#393f42');
@@ -392,6 +466,12 @@ const Race3D = (() => {
   function matmul(a,b){let o=Array(16).fill(0);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o;}
   function model(x,y,z,yaw){let c=Math.cos(yaw),s=Math.sin(yaw);return [c,0,-s,0,0,1,0,0,s,0,c,0,x,y,z,1];}
   function rollModel(x,y,z,roll){let c=Math.cos(roll),s=Math.sin(roll);return [c,s,0,0,-s,c,0,0,0,0,1,0,x,y,z,1];}
+  function poseModel(o){
+    let p=o.pitch||0,c=Math.cos(p),s=Math.sin(p);
+    let pitch=[1,0,0,0,0,c,-s,0,0,s,c,0,0,0,0,1];
+    let roll=rollModel(0,0,0,o.roll||0),m=matmul(model(o.x,o.y,o.z,o.yaw||0),matmul(pitch,roll));
+    let scale=o.scale||1;for(let i=0;i<12;i++)m[i]*=scale;return m;
+  }
   const identity=Array.from({length:16},(_,i)=>i%5===0?1:0);
   class Renderer{
     constructor(canvas){
@@ -482,7 +562,7 @@ const Race3D = (() => {
       let vp=matmul(perspective(fov,w/h,.06,1300),look(eye,target,roll));
       gl.uniformMatrix4fv(this.u.uVP,false,vp);gl.uniform3fv(this.u.uEye,eye);
       gl.uniform1f(this.u.uCockpit,0);
-      this.draw(world,identity);for(let car of cars)this.draw(car.mesh,car.roll!==undefined?rollModel(car.x,car.y,car.z,car.roll):model(car.x,car.y,car.z,car.yaw||0));
+      this.draw(world,identity);for(let car of cars)this.draw(car.mesh,car.pitch!==undefined||car.scale!==undefined||car.yaw!==undefined&&car.roll!==undefined?poseModel(car):car.roll!==undefined?rollModel(car.x,car.y,car.z,car.roll):model(car.x,car.y,car.z,car.yaw||0));
       if(options.cockpit){
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniform1f(this.u.uCockpit,1);
@@ -493,5 +573,5 @@ const Race3D = (() => {
       }
     }
   }
-  return {Mesh,circuit,at,nearest,edge,staticWorld,car,gate,cockpit,podium,driver,biomes,Renderer,clamp,norm};
+  return {Mesh,circuit,at,nearest,project,edge,staticWorld,car,gate,cockpit,podium,driver,smoke,flash,pitOffset,rampLength,rampAt,biomes,Renderer,clamp,norm};
 })();

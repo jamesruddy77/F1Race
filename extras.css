@@ -27,3 +27,11 @@
 .podium-actions{display:flex;gap:9px;justify-content:center;pointer-events:auto}
 .podium-confetti{position:fixed;inset:0;pointer-events:none;z-index:3}
 @media(max-width:600px){.damage-panel{top:64px;width:110px;padding:6px}#damageCar{height:46px}.podium-screen{padding-top:75px}.podium-names{bottom:85px}}
+.damage-panel{width:190px;max-height:calc(95vh - 140px);overflow:auto;pointer-events:auto}
+#componentDetails{border-top:1px solid #ffffff35;padding-top:5px;color:#e1e9e7;font-size:10px}
+#componentDetails summary{cursor:pointer;font-weight:700;margin-bottom:5px}
+.part-row{display:grid;grid-template-columns:62px 1fr 25px;gap:4px;align-items:center;margin:3px 0;font-size:9px}
+.part-track{height:5px;background:#36444a;border-radius:3px;overflow:hidden}
+.part-fill{display:block;height:100%;border-radius:3px}
+.tow-button{position:absolute;top:27%;left:50%;transform:translateX(-50%);pointer-events:auto}
+@media(max-width:600px){.damage-panel{width:145px;max-height:35vh}.part-row{grid-template-columns:48px 1fr 20px;font-size:8px}}

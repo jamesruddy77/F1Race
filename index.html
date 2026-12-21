@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10161c">
   <title>Track Builder Racing</title>
-  <link rel="stylesheet" href="styles.css?v=7">
-  <link rel="stylesheet" href="extras.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="extras.css?v=8">
 </head>
 <body>
   <canvas id="scene" aria-label="3D racing circuit"></canvas>
@@ -26,7 +26,7 @@
       <div class="menu-actions"><button class="secondary online-btn" id="online">Online multiplayer</button><button class="secondary" id="loadMenu">Load circuit</button><button class="secondary" id="menuSettings">Settings</button><button class="secondary" id="exit">Exit</button></div>
     </div>
     <div class="scene-tag"><span class="live-dot"></span> CIRCUIT PREVIEW <b> / </b> 01</div>
-    <div class="menu-footer"><span>TRACK BUILDER RACING</span><span>RACE WEEKEND EDITION 0.3</span></div>
+    <div class="menu-footer"><span>TRACK BUILDER RACING</span><span>JUMP &amp; PIT EDITION 0.4</span></div>
   </main>
   <main id="editor" class="screen editor-screen hidden">
     <div class="editor-heading"><div><div class="eyebrow"><span class="line"></span> DESIGN WORKSHOP</div><h2>Track creator</h2></div><div class="heading-actions"><button class="secondary" id="backMenu">Menu</button><button class="primary compact" id="race">Preview &amp; race <span>↗</span></button></div></div>
@@ -36,6 +36,8 @@
         <div class="tool-list" id="toolList">
           <button data-tool="draw" class="tool active"><span>✎</span> Draw track</button>
           <button data-tool="height" class="tool"><span>↕</span> Elevation / ramp</button>
+          <button data-tool="ramp" class="tool"><span>◢</span> Place jump ramp</button>
+          <button data-tool="eraseRamp" class="tool"><span>×</span> Remove ramp</button>
           <button data-tool="start" class="tool"><span>⚑</span> Start line</button>
           <button data-tool="checkpoint" class="tool"><span>◇</span> Checkpoint</button>
           <button data-tool="hazard" class="tool"><span>✦</span> Burst pad</button>
@@ -46,6 +48,10 @@
           <button data-tool="rumble" class="tool"><span>≋</span> Rumble strip</button>
         </div>
         <div class="panel-label divided">TRACK SETTINGS</div>
+        <label class="range-label" for="rampHeight">Ramp height <output id="rampHeightValue">3 m</output></label>
+        <input id="rampHeight" type="range" min="1" max="6" step=".5" value="3">
+        <label class="range-label" for="rampAngle">Ramp angle <output id="rampAngleValue">20°</output></label>
+        <input id="rampAngle" type="range" min="10" max="35" value="20">
         <label class="range-label" for="biome">Scenery</label>
         <select id="biome" class="scene-select">
           <option value="countryside">Countryside</option><option value="forest">Forest</option>
@@ -81,7 +87,9 @@
         </g>
       </svg>
       <div id="pitStatus" class="pit-status">PIT · right side after start</div>
+      <details id="componentDetails" open><summary>Component health</summary><div id="componentBars"></div></details>
     </div>
+    <button id="tow" class="primary compact tow-button hidden">Tow to pit · 12s</button>
     <div id="ready" class="ready-banner hidden">Press W or ↑ to start</div>
     <div class="speed-box"><strong id="speed">0</strong><span>KM/H</span><div class="gear-box"><b id="gear">N</b><small>GEAR</small></div></div>
     <div class="drive-help">W / ↑ accelerate · S / ↓ brake · A D / ← → steer</div>
@@ -106,7 +114,7 @@
   <div class="modal hidden" id="modal"><div class="dialog"><div class="eyebrow"><span class="line"></span> TRACK BUILDER</div><h2 id="modalTitle"></h2><div id="modalBody"></div><div class="dialog-actions" id="modalActions"></div></div></div>
   <input type="file" id="file" accept=".json,application/json" hidden>
   <div id="toast" role="status" class="toast hidden"></div>
-  <script src="engine.js?v=7"></script><script src="race.js?v=7"></script>
-  <script src="peerjs.min.js?v=7"></script><script src="rooms.js?v=7"></script><script src="game.js?v=7"></script>
+  <script src="engine.js?v=8"></script><script src="vehicle.js?v=8"></script><script src="race.js?v=8"></script>
+  <script src="peerjs.min.js?v=8"></script><script src="rooms.js?v=8"></script><script src="game.js?v=8"></script>
 </body>
 </html>
