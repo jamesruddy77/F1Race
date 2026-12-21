@@ -71,26 +71,52 @@ const Race3D = (() => {
   }
   function nearest(track,x,z){let best=Infinity,hit=null;for(let p of track.samples){let d=(p.x-x)**2+(p.z-z)**2;if(d<best){best=d;hit=p;}}return {p:hit,d:Math.sqrt(best)};}
   function edge(p,w,h=0){return [p.x+p.dz*w,p.y+h,p.z-p.dx*w];}
-  function staticWorld(track,width,objects,start,checks){
+  const biomes={
+    countryside:{ground:'#66865c',patch:['#719165','#607e56'],leaf:'#51774b',hill:'#56735e'},
+    forest:{ground:'#526f4e',patch:['#5d7954','#496746'],leaf:'#355e3d',hill:'#45654d'},
+    desert:{ground:'#c9a574',patch:['#d3b281','#b99464'],leaf:'#a88b58',hill:'#aa7958'},
+    city:{ground:'#737c7e',patch:['#7c8485','#687477'],leaf:'#496e53',hill:'#697c83'},
+    snow:{ground:'#c6d4d7',patch:['#d5e0df','#aabfc8'],leaf:'#426b66',hill:'#8aa4b0'},
+    future:{ground:'#465968',patch:['#526676','#3b505f'],leaf:'#4d8190',hill:'#506b7e'}
+  };
+  function staticWorld(track,width,objects,start,checks,biome='countryside'){
     let m=new Mesh(),half=width/2;
+    let env=biomes[biome]||biomes.countryside;
     // Tessellation keeps distance fog smooth across the ground.
     for(let x=-600;x<600;x+=25)for(let z=-600;z<600;z+=25)
-      m.quad([x,-.7,z],[x+25,-.7,z],[x+25,-.7,z+25],[x,-.7,z+25],'#66865c');
+      m.quad([x,-.7,z],[x+25,-.7,z],[x+25,-.7,z+25],[x,-.7,z+25],env.ground);
     let seed=91431;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
     // Soft field variations and distant scenery.
     for(let i=0;i<440;i++){
       let x=(rand()-.5)*500,z=(rand()-.5)*380,r=1+rand()*5;
       if(nearest(track,x,z).d<half+4)continue;
-      m.quad([x-r,-.68,z-r*.5],[x+r,-.68,z-r*.5],[x+r,-.68,z+r*.5],[x-r,-.68,z+r*.5],rand()>.5?'#719165':'#607e56');
+      m.quad([x-r,-.68,z-r*.5],[x+r,-.68,z-r*.5],[x+r,-.68,z+r*.5],[x-r,-.68,z+r*.5],env.patch[rand()>.5?0:1]);
     }
-    for(let i=0;i<210;i++){
+    if(biome==='city'||biome==='future'){
+      for(let x=-245;x<=245;x+=24)for(let z=-205;z<=205;z+=24){
+        if(nearest(track,x,z).d<half+23||rand()<.35)continue;
+        let w=7+rand()*8,d=7+rand()*8,h=9+rand()*38;
+        m.box(x,-.65,z,w,h,d,biome==='future'?'#384e62':'#78848b');
+        m.box(x,h-.6,z,w*.73,.9,d*.73,biome==='future'?'#63c5c9':'#596970');
+        for(let y=2;y<h-1;y+=3){
+          let glass=biome==='future'?'#51b8c6':'#a8c2c9';
+          m.quad([x-w*.39,y,z-d/2-.02],[x+w*.39,y,z-d/2-.02],[x+w*.39,y+.65,z-d/2-.02],[x-w*.39,y+.65,z-d/2-.02],glass);
+          m.quad([x+w/2+.02,y,z-d*.39],[x+w/2+.02,y,z+d*.39],[x+w/2+.02,y+.65,z+d*.39],[x+w/2+.02,y+.65,z-d*.39],glass);
+        }
+      }
+    }else for(let i=0;i<(biome==='forest'?540:210);i++){
       let x=(rand()-.5)*560,z=(rand()-.5)*430;
       if(nearest(track,x,z).d<half+13)continue;
+      if(biome==='desert'){
+        let r=2+rand()*8;
+        m.cone(x,-.7,z,r,r*.35,2+rand()*7,rand()>.5?'#ad805d':'#ba8e67',7);continue;
+      }
       let h=3+rand()*7;
       m.cone(x,-.7,z,.34,.2,h*.42,'#69553d',7);
-      let leaf=rand()>.5?'#426844':'#51774b';
+      let leaf=rand()>.5?env.leaf:(biome==='snow'?'#72958d':env.leaf);
       for(let j=0;j<3;j++)m.cone(x,h*(.15+j*.22)-.7,z,h*(.33-j*.065),.03,h*.47,leaf,8);
-      m.quad([x-h*.4,-.675,z-h*.24],[x+h*.5,-.675,z-h*.24],[x+h*.5,-.675,z+h*.24],[x-h*.4,-.675,z+h*.24],'#58754f');
+      if(biome==='snow')for(let j=0;j<3;j++)m.cone(x,h*(.35+j*.22)-.7,z,h*(.16-j*.03),.02,h*.19,'#e3ebea',8);
+      if(biome!=='snow')m.quad([x-h*.4,-.65,z-h*.24],[x+h*.5,-.65,z-h*.24],[x+h*.5,-.65,z+h*.24],[x-h*.4,-.65,z+h*.24],biome==='desert'?'#b69567':'#58754f');
     }
     // Layered hills around the circuit give the horizon a sense of scale.
     for(let layer=0;layer<2;layer++){
@@ -101,7 +127,15 @@ const Race3D = (() => {
       }
       for(let i=0;i<count;i++){
         let a=ring[i],b=ring[(i+1)%count];
-        m.quad(a.base,b.base,b.top,a.top,layer?'#687e82':'#56735e');
+        m.quad(a.base,b.base,b.top,a.top,layer?'#687e82':env.hill);
+      }
+    }
+    if(biome==='snow'||biome==='desert'){
+      for(let i=0;i<42;i++){
+        let a=i*2*Math.PI/42,r=270+rand()*55,x=Math.sin(a)*r,z=Math.cos(a)*r;
+        let base=18+rand()*25,h=18+rand()*34;
+        m.cone(x,-1,z,base,base*.11,h,biome==='snow'?'#899eaa':'#ae805e',7);
+        if(biome==='snow')m.cone(x,h*.63-1,z,base*.41,base*.1,h*.37,'#e3eceb',7);
       }
     }
     for(let i=0;i<track.samples.length;i++){
@@ -115,7 +149,7 @@ const Race3D = (() => {
       for(let side of [-1,1]){
         let c=Math.floor(p.s/3)%2?'#e4e3d9':'#c94b42';
         let ahead=at(track,p.s+8),turn=Math.abs(p.dx*ahead.dz-p.dz*ahead.dx);
-        let runoff=turn>.16?'#b4a17b':'#66865c';
+        let runoff=turn>.16?'#b4a17b':env.ground;
         m.quad(edge(p,side*(half+.86),-.02),edge(q,side*(half+.86),-.02),
           edge(q,side*(half+3.12),-.02),edge(p,side*(half+3.12),-.02),runoff);
         m.quad(edge(p,side*half,.08),edge(q,side*half,.08),edge(q,side*(half+.85),.08),edge(p,side*(half+.85),.08),c);
@@ -123,7 +157,7 @@ const Race3D = (() => {
         if(p.y>.3)m.quad(edge(p,side*(half+.85),.04),edge(q,side*(half+.85),.04),edge(q,side*(half+.85),-.7-q.y),edge(p,side*(half+.85),-.7-p.y),'#777b70');
       }
       for(let side of [-1,1]){
-        let w=side*(half+3.2);
+        let w=side*(half+1.05);
         let wall=Math.floor(p.s/12)%5===0?'#347783':'#a9b2ac';
         m.quad(edge(p,w,0),edge(q,w,0),edge(q,w,.78),edge(p,w,.78),wall);
         m.quad(edge(p,w,.78),edge(q,w,.78),edge(q,w+side*.22,.78),edge(p,w+side*.22,.78),'#d1d5ce');
@@ -139,6 +173,12 @@ const Race3D = (() => {
         let a=-half+j*1.1,b=Math.min(half,a+1.1);
         m.quad(edge(p,a,.11),edge(q,a,.11),edge(q,b,.11),edge(p,b,.11),(j+row)%2?'#e9eee9':'#252c32');
       }
+    }
+    // Pit service bay beside the start line, inside the course walls.
+    for(let s=8;s<24;s+=2){
+      let a=at(track,start*track.length+s),b=at(track,start*track.length+s+2),lane=-(half-1.65);
+      m.quad(edge(a,lane-1.25,.12),edge(b,lane-1.25,.12),edge(b,lane+1.25,.12),edge(a,lane+1.25,.12),'#477f86');
+      if(s%4===0)m.quad(edge(a,lane-1.2,.14),edge(a,lane+1.2,.14),edge(at(track,b.s-.9),lane+1.2,.14),edge(at(track,b.s-.9),lane-1.2,.14),'#d8d8be');
     }
     // Starting grid boxes and distance boards.
     for(let j=0;j<8;j++){
@@ -196,7 +236,7 @@ const Race3D = (() => {
     }
     return m;
   }
-  function car(color){
+  function car(color,wheelMask=15){
     let m=new Mesh(),dark='#20252a',rubber='#181c20',metal='#879298';
     // Local forward is +Z.
     function loft(cx,sections,col){
@@ -236,7 +276,9 @@ const Race3D = (() => {
       tube([s*.42,1.25,-.30],[0,1.24,.28],.046,dark);
     }
     tube([0,1.24,.28],[0,.84,.48],.045,dark);
+    let wi=0;
     for(let x of [-1.03,1.03])for(let z of [-1.38,1.35]){
+      if(!(wheelMask&(1<<wi++)))continue;
       // Cylinder wheels along the local X axis.
       let r=.42,w=.38,y=.44,n=12;
       for(let i=0;i<n;i++){
@@ -252,6 +294,36 @@ const Race3D = (() => {
     // Ground contact shadow.
     m.quad([-1.35,.015,-2.4],[1.35,.015,-2.4],[1.35,.015,2.4],[-1.35,.015,2.4],'#29312e');
     return m;
+  }
+  function podium(){
+    let m=new Mesh();
+    m.quad([-600,-1.31,-600],[600,-1.31,-600],[600,-1.31,600],[-600,-1.31,600],'#647e76');
+    m.box(0,-1.2,0,28,.5,22,'#65756b');
+    for(let [x,h,col] of [[-4,1.2,'#83949a'],[0,2,'#d4ad54'],[4,.75,'#a77754']]){
+      m.box(x,-.7,0,3.8,h,4,col);
+      m.box(x,h-.7,0,3.9,.12,4.1,'#e5e7da');
+    }
+    for(let x=-12;x<=12;x+=4){
+      m.box(x,-.7,-7,3.95,6,.4,Math.abs(x)%8?'#31454e':'#245b62');
+      m.box(x,3.1,-6.75,2.8,.18,.08,'#d6f35a');
+    }
+    return m;
+  }
+  function driver(color){
+    let body=new Mesh(),arm=new Mesh(),dark='#26343c',visor='#223f50';
+    body.oval(0,1.11,0,.28,.48,.19,color,18,12);
+    body.oval(0,1.73,0,.21,.25,.20,'#e6e4d5',18,12);
+    body.oval(0,1.76,.13,.175,.095,.085,visor,16,10);
+    for(let s of [-1,1]){
+      body.tube([s*.13,.92,0],[s*.15,.46,0],.115,color,12);
+      body.tube([s*.15,.46,0],[s*.15,.10,.03],.09,color,12);
+      body.box(s*.15,0,.09,.20,.14,.40,dark);
+    }
+    // Arm mesh starts at the shoulder and can rotate during the celebration.
+    arm.tube([0,0,0],[0,-.34,0],.095,color,12);
+    arm.tube([0,-.34,0],[0,-.65,0],.075,color,12);
+    arm.oval(0,-.69,0,.078,.10,.068,'#e1dfd0');
+    return {body,arm};
   }
   function gate(){
     let m=new Mesh();
@@ -410,7 +482,7 @@ const Race3D = (() => {
       let vp=matmul(perspective(fov,w/h,.06,1300),look(eye,target,roll));
       gl.uniformMatrix4fv(this.u.uVP,false,vp);gl.uniform3fv(this.u.uEye,eye);
       gl.uniform1f(this.u.uCockpit,0);
-      this.draw(world,identity);for(let car of cars)this.draw(car.mesh,model(car.x,car.y,car.z,car.yaw));
+      this.draw(world,identity);for(let car of cars)this.draw(car.mesh,car.roll!==undefined?rollModel(car.x,car.y,car.z,car.roll):model(car.x,car.y,car.z,car.yaw||0));
       if(options.cockpit){
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniform1f(this.u.uCockpit,1);
@@ -421,5 +493,5 @@ const Race3D = (() => {
       }
     }
   }
-  return {Mesh,circuit,at,nearest,edge,staticWorld,car,gate,cockpit,Renderer,clamp,norm};
+  return {Mesh,circuit,at,nearest,edge,staticWorld,car,gate,cockpit,podium,driver,biomes,Renderer,clamp,norm};
 })();

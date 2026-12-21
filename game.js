@@ -3,13 +3,15 @@
   const $=id=>document.getElementById(id), E=Race3D, clamp=E.clamp;
   const example=()=>({
     points:[[-53,23],[-59,-13],[-44,-43],[-11,-49],[21,-39],[50,-45],[73,-24],[67,4],[42,17],[48,40],[20,53],[-12,41],[-34,49],[-57,43]].map(([x,z])=>({x,z,y:0})),
-    width:12,smooth:75,start:0,checks:[.25,.5,.75],objects:[
+    width:12,smooth:75,scene:'countryside',start:0,checks:[.25,.5,.75],objects:[
       {type:'boost',u:.14},{type:'slick',u:.33},{type:'gate',u:.59},{type:'rumble',u:.77},{type:'slow',u:.89}]
   });
   let data=example(),track=E.circuit(data.points,data.smooth),mode='menu',tool='draw',selected=0;
   let renderer,world,carMeshes=[],cockpit,gateMesh,worldDirty=true,boardDirty=true,dragging=false,raw=[],boardView={};
-  let settings={laps:3,difficulty:'Normal',sound:false};
-  let player=null,cpus=[],keys=new Set(),lastTime=0,paused=false,finished=false,raceStarted=false,raceTime=0,camY=0,wheelAngle=0,steering=0;
+  let settings={laps:3,difficulty:'Normal',sound:false,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches};
+  let player=null,keys=new Set(),lastTime=0,paused=false,finished=false,raceStarted=false,camY=0,wheelAngle=0,steering=0;
+  let sim=null,raceView=null,raceConfig=null,room=null,localId='player',shakePower=0,eventSeq=0;
+  let meshCache=new Map(),podiumMesh,driverMeshes=[],podiumWorld=null,podiumStart=0,roomName='Racer';
   const pads={
     hazard:['#f08b42','BURST','Click near the track to place a pulse pad that slows cars.'],
     boost:['#54dbd1','BOOST','Click near the track to place a speed boost pad.'],
@@ -29,6 +31,7 @@
     $('pointCount').textContent=data.points.length+' points';
     $('widthValue').textContent=data.width+' m';$('width').value=data.width;
     $('smoothValue').textContent=data.smooth+'%';$('smooth').value=data.smooth;
+    $('biome').value=data.scene||'countryside';
     updateHeight();
   }
   function updateHeight(){
@@ -36,11 +39,14 @@
   }
   function setMode(next){
     mode=next;document.body.classList.toggle('menu-mode',next==='menu');
-    document.body.classList.toggle('immersive-mode',next==='race'||next==='preview');
+    document.body.classList.toggle('immersive-mode',['race','preview','podium'].includes(next));
     $('menu').classList.toggle('hidden',next!=='menu');$('editor').classList.toggle('hidden',next!=='editor');
     $('preview').classList.toggle('hidden',next!=='preview');
     $('instruments').classList.toggle('hidden',next!=='race');
     $('raceHud').classList.toggle('hidden',next!=='race');$('scene').style.display=next==='editor'?'none':'block';
+    $('lobby').classList.toggle('hidden',next!=='lobby');$('podium').classList.toggle('hidden',next!=='podium');
+    $('confetti').classList.toggle('hidden',next!=='podium');
+    $('scene').style.display=['editor','lobby'].includes(next)?'none':'block';
     $('brand').disabled=next==='race';paused=false;keys.clear();boardDirty=true;
     if(next==='editor')requestAnimationFrame(drawBoard);
   }
@@ -63,17 +69,19 @@
     let laps=document.createElement('select');[1,3,5].forEach(n=>laps.add(new Option(n,n)));laps.value=settings.laps;row('Race laps',laps);
     let diff=document.createElement('select');['Easy','Normal','Hard'].forEach(n=>diff.add(new Option(n,n)));diff.value=settings.difficulty;row('CPU difficulty',diff);
     let sound=document.createElement('input');sound.type='checkbox';sound.checked=settings.sound;row('Engine sound',sound);
-    modal('settings','Settings',wrap,[['Cancel',()=>{}],['Apply',()=>{settings={laps:+laps.value,difficulty:diff.value,sound:sound.checked};if(!settings.sound)stopAudio();},true]]);
+    let shake=document.createElement('input');shake.type='checkbox';shake.checked=settings.shake;row('Collision camera shake',shake);
+    modal('settings','Settings',wrap,[['Cancel',()=>{}],['Apply',()=>{settings={laps:+laps.value,difficulty:diff.value,sound:sound.checked,shake:shake.checked};if(!settings.sound)stopAudio();},true]]);
   }
   function initRenderer(){
-    try{renderer=new E.Renderer($('scene'));carMeshes=colors.map(c=>renderer.upload(E.car(c)));
-      let c=E.cockpit();cockpit={fixed:renderer.upload(c.fixed),wheel:renderer.upload(c.wheel)};gateMesh=renderer.upload(E.gate());}
+    try{renderer=new E.Renderer($('scene'));carMeshes=RaceSim.colors.map(c=>renderer.upload(E.car(c)));
+      let c=E.cockpit();cockpit={fixed:renderer.upload(c.fixed),wheel:renderer.upload(c.wheel)};gateMesh=renderer.upload(E.gate());
+      podiumMesh=renderer.upload(E.podium());driverMeshes=RaceSim.colors.map(color=>{let d=E.driver(color);return {body:renderer.upload(d.body),arm:renderer.upload(d.arm)};});}
     catch(err){modal('error','3D unavailable',err.message,[['Close',()=>{}]]);}
   }
   function updateWorld(){
     if(!renderer||!worldDirty)return;
     renderer.dispose(world);
-    world=track.length>0?renderer.upload(E.staticWorld(track,data.width,data.objects,data.start,data.checks)):null;
+    world=track.length>0?renderer.upload(E.staticWorld(track,data.width,data.objects,data.start,data.checks,data.scene)):null;
     worldDirty=false;
   }
   function view(){let c=$('board'),r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
@@ -156,6 +164,7 @@
   $('width').oninput=e=>{data.width=+e.target.value;rebuild();drawBoard();};
   $('smooth').oninput=e=>{data.smooth=+e.target.value;rebuild();drawBoard();};
   $('height').oninput=e=>{if(data.points[selected]){data.points[selected].y=+e.target.value;rebuild();drawBoard();}};
+  $('biome').onchange=e=>{remember();data.scene=e.target.value;worldDirty=true;};
   $('example').onclick=()=>{remember();data=example();selected=0;checkpointManual=false;rebuild();drawBoard();notify('Example circuit loaded.');};
   $('clear').onclick=()=>modal('clear','Clear circuit?','This removes the current layout and placed markers.',[['Cancel',()=>{}],['Clear',()=>{remember();data.points=[];data.checks=[];data.objects=[];data.start=0;selected=0;checkpointManual=false;rebuild();selectTool('draw');drawBoard();},true]]);
   $('undo').onclick=()=>{if(!history.length){notify('No edits to undo.');return;}let previous=JSON.parse(history.pop());data=previous.data;selected=0;checkpointManual=previous.checkpointManual;rebuild();drawBoard();notify('Edit undone.');};
@@ -174,7 +183,7 @@
   }
   function loadData(d){if(!valid(d)){notify('Invalid circuit file.');return false;}
     remember();
-    data={points:d.points.map(p=>({x:p.x,z:p.z,y:p.y})),width:d.width,smooth:d.smooth,start:d.start,checks:d.checks,objects:d.objects};
+    data={points:d.points.map(p=>({x:p.x,z:p.z,y:p.y})),width:d.width,smooth:d.smooth,start:d.start,checks:d.checks,objects:d.objects,scene:Object.hasOwn(E.biomes,d.scene)?d.scene:'countryside'};
     selected=0;checkpointManual=!!data.checks.length;rebuild();setMode('editor');selectTool('draw');drawBoard();notify('Circuit loaded.');return true;
   }
   $('save').onclick=save;
@@ -189,119 +198,154 @@
       modal('ended','Session ended','Return to the menu to continue designing.',[['Return to menu',()=>setMode('menu'),true]]);
     },true]]);
   $('settings').onclick=$('menuSettings').onclick=()=>{if(mode!=='race')showSettings();};
-  // Race simulation follows the sampled circuit for CPU cars and free steering for the player.
+  function beginRace(config,entries,id,online=false){
+    if(!valid(config.track)||!config.track.checks.length){notify('Invalid race circuit.');return;}
+    data={...config.track,scene:Object.hasOwn(E.biomes,config.track.scene)?config.track.scene:'countryside'};
+    rebuild();raceConfig={...data,laps:config.laps,difficulty:config.difficulty};
+    localId=id;sim=online&&!room.host?null:RaceSim.create(E,track,raceConfig,entries);
+    if(online&&room.host)room.attach(sim,E,track,raceConfig);
+    raceView=sim?RaceSim.snapshot(sim):null;player=raceView?.cars.find(c=>c.id===localId)||null;
+    finished=false;raceStarted=online;shakePower=0;eventSeq=0;wheelAngle=0;steering=0;
+    camY=player?.y||0;setMode('race');updateWorld();
+    $('ready').textContent=matchMedia('(pointer:coarse)').matches?'Press Gas to start':'Press W or ↑ to start';
+    $('ready').classList.toggle('hidden',online);
+    updateHud();
+  }
   function startRace(){
     if(track.length<65){notify('Draw a longer closed circuit first.');return;}
-    if(data.checks.length<1){notify('Place at least one checkpoint first.');return;}
-    let s=data.start*track.length-5,p=E.at(track,s);
-    player={x:p.x,z:p.z,y:p.y,yaw:Math.atan2(p.dx,p.dz),speed:0,progress:-5,lastS:p.s,checkpoint:0,lap:0,boost:0,slow:0,slick:0,rumble:0,gateCooldown:0};
-    cpus=[1,2,3].map((i)=>({progress:-5-i*4,lane:i%2?2.1:-2.1,speed:0,mesh:carMeshes[i],index:i}));
-    raceTime=0;finished=false;raceStarted=false;camY=p.y;wheelAngle=0;steering=0;setMode('race');updateWorld();
-    $('ready').textContent=matchMedia('(pointer:coarse)').matches?'Press Gas to start':'Press W or ↑ to start';
-    $('ready').classList.remove('hidden');$('speed').textContent='0';$('gear').textContent='N';$('position').textContent='P 1 / 4';
-    $('lap').textContent='LAP 1 / '+settings.laps;notify('Race started. Use W A S D or arrow keys.');
+    if(!data.checks.length){notify('Place at least one checkpoint first.');return;}
+    if(room){room.close();room=null;}
+    let entries=[{id:'player',name:'You',cpu:false},...[1,2,3].map(i=>({id:'cpu'+i,name:'CPU '+i,cpu:true}))];
+    beginRace({track:data,laps:settings.laps,difficulty:settings.difficulty},entries,'player');
   }
   $('race').onclick=()=>{
     if(track.length<65){notify('Draw a longer closed circuit first.');return;}
-    if(data.checks.length<1){notify('Place at least one checkpoint first.');return;}
+    if(!data.checks.length){notify('Place at least one checkpoint first.');return;}
     setMode('preview');updateWorld();
   };
   $('previewBack').onclick=()=>setMode('editor');
   $('startRace').onclick=()=>{unlockAudio();startRace();};
-  function cpuPose(c){
-    let p=E.at(track,data.start*track.length+c.progress),lane=c.lane+Math.sin(raceTime*1.2+c.index)*.32;
-    return {x:p.x+p.dz*lane,z:p.z-p.dx*lane,y:p.y+.10,yaw:Math.atan2(p.dx,p.dz),mesh:c.mesh};
+  function beginDriving(){if(!raceStarted){raceStarted=true;$('ready').classList.add('hidden');}}
+  function readInput(){
+    return {gas:keys.has('KeyW')||keys.has('ArrowUp'),brake:keys.has('KeyS')||keys.has('ArrowDown'),
+      steer:(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0)};
   }
-  function angle(a){return Math.atan2(Math.sin(a),Math.cos(a));}
-  function gateLane(u){return Math.sin(raceTime*1.8+u*20)*(data.width/2-2);}
-  function beginDriving(){
-    if(!raceStarted){raceStarted=true;$('ready').classList.add('hidden');}
+  function updateHud(){
+    if(!player||!raceView)return;
+    let ranked=RaceSim.rank(raceView),rank=ranked.findIndex(c=>c.id===localId)+1;
+    $('lap').textContent='LAP '+Math.min(raceConfig.laps,player.lap+1)+' / '+raceConfig.laps;
+    $('position').textContent='P '+rank+' / '+ranked.length;
+    $('speed').textContent=Math.round(player.speed*3.6);
+    $('gear').textContent=player.speed<1?'N':String(Math.min(8,1+Math.floor(player.speed/7)));
+    let d=player.damage,health=Math.round(100-d),stops=[[0,[120,233,93]],[30,[220,225,70]],[60,[255,146,52]],[100,[244,61,52]]];
+    let j=1;while(j<stops.length-1&&d>stops[j][0])j++;
+    let [lo,a]=stops[j-1],[hi,b]=stops[j],f=clamp((d-lo)/(hi-lo),0,1);
+    $('damagePanel').style.color='rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*f)).join(',')+')';
+    $('damageValue').textContent=health+'%';
+    document.querySelectorAll('[data-wheel]').forEach(el=>{
+      let present=player.wheels&(1<<Number(el.dataset.wheel));el.style.opacity=present?1:.35;el.style.stroke=present?'currentColor':'#ff5547';
+    });
+    $('pitStatus').textContent=player.pitTime>0?'REPAIR '+Math.min(100,Math.round(player.pitTime/3*100))+'%':
+      player.wheels!==15?'WHEEL LOST · pit right, under 25 km/h':d>0?'DAMAGE · pit right to repair':'PIT · right side after start';
   }
   function updateRace(dt){
     if(!raceStarted)return;
-    raceTime+=dt;
-    let throttle=keys.has('KeyW')||keys.has('ArrowUp'),brake=keys.has('KeyS')||keys.has('ArrowDown');
-    let steer=(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0);
-    let near=E.nearest(track,player.x,player.z),off=near.d>data.width/2+.6;
-    for(let k of ['boost','slow','slick','rumble','gateCooldown'])player[k]=Math.max(0,player[k]-dt);
-    steering+=(steer-steering)*Math.min(1,dt*8);wheelAngle+=(-steering*.95-wheelAngle)*Math.min(1,dt*10);
-    let max=off?15:player.slow?19:player.boost?66:55;
-    player.speed+=((throttle?15:0)-(brake?29:0)-1.1-player.speed*.032-(off?7:0))*dt;
-    player.speed=clamp(player.speed,0,max);
-    player.yaw=angle(player.yaw-steering*1.95*(player.speed/(player.speed+8))*(1-player.speed*.007)*(player.slick ? .38 : 1)*dt);
-    player.x+=Math.sin(player.yaw)*player.speed*dt;player.z+=Math.cos(player.yaw)*player.speed*dt;
-    near=E.nearest(track,player.x,player.z);
-    let p=near.p;player.y=near.d<=data.width/2+1?p.y+.12:-.65;
-    if(near.d<data.width/2+2){
-      let delta=p.s-player.lastS;if(delta>track.length/2)delta-=track.length;if(delta<-track.length/2)delta+=track.length;
-      if(Math.abs(delta)<Math.max(3,player.speed*dt*2+2))player.progress+=delta;
-      player.lastS=p.s;
-      let checkOrder=data.checks.map(u=>((u-data.start+1)%1)*track.length).filter(n=>n>1).sort((a,b)=>a-b);
-      let lapBase=player.lap*track.length;
-      if(player.checkpoint<checkOrder.length&&player.progress>=lapBase+checkOrder[player.checkpoint])player.checkpoint++;
-      if(player.progress>=lapBase+track.length&&player.checkpoint===checkOrder.length){
-        player.lap++;player.checkpoint=0;
-        if(player.lap>=settings.laps){finishRace();return;}
-        notify('Lap '+(player.lap+1)+' / '+settings.laps);
-      }
-      for(let ob of data.objects){
-        let o=E.at(track,ob.u*track.length),dist=Math.hypot(o.x-player.x,o.z-player.z);
-        if(ob.type==='gate'){
-          let lane=(player.x-o.x)*o.dz-(player.z-o.z)*o.dx;
-          let along=(player.x-o.x)*o.dx+(player.z-o.z)*o.dz;
-          if(Math.abs(along)<2.8&&Math.abs(lane-gateLane(ob.u))<2.5&&!player.gateCooldown){
-            player.speed*=.45;player.gateCooldown=1;notify('Moving gate!'); 
-          }
-        }else if(dist<(['slick','slow'].includes(ob.type)?5:3)){
-          if(ob.type==='boost'){if(!player.boost)notify('Boost pad!');player.boost=1.1;}
-          else if(ob.type==='slick'){if(!player.slick)notify('Slick zone!');player.slick=1.6;}
-          else if(ob.type==='rumble'){if(!player.rumble)notify('Rumble strip!');player.rumble=.5;player.speed*=Math.max(.8,1-dt*1.6);}
-          else{if(!player.slow)notify(ob.type==='slow'?'Slow zone!':'Pulse pad!');player.slow=2;}
-        }
-      }
-    }else{
-      // Rejoin without awarding distance cut across the infield.
-      player.lastS=p.s;
+    let input=readInput();
+    if(paused&&room)input={gas:false,brake:true,steer:0};
+    if(room)raceView=room.update(dt,input);
+    else if(sim){
+      let remaining=dt;while(remaining>0){let step=Math.min(1/60,remaining);RaceSim.step(sim,E,track,raceConfig,{[localId]:input},step);remaining-=step;}
+      raceView=RaceSim.snapshot(sim);
     }
-    let base={Easy:25,Normal:31,Hard:37}[settings.difficulty];
-    for(let c of cpus){
-      let p=E.at(track,data.start*track.length+c.progress),ahead=E.at(track,p.s+9);
-      let bend=Math.abs(angle(Math.atan2(ahead.dx,ahead.dz)-Math.atan2(p.dx,p.dz)));
-      let target=base*(1-Math.min(.43,bend*.55))*(1+(c.index-2)*.035);
-      for(let ob of data.objects){
-        let dist=Math.abs((((ob.u*track.length-p.s)+track.length*1.5)%track.length)-track.length/2);
-        if(dist<5){
-          if(ob.type==='gate'){if(Math.abs(c.lane-gateLane(ob.u))<2.5)target*=.5;}
-          else target*=({boost:1.2,slick:.83,rumble:.85,slow:.65,hazard:.65}[ob.type]||1);
-        }
-      }
-      for(let other of cpus){
-        if(other!==c&&Math.abs(other.lane-c.lane)<2&&other.progress>c.progress&&other.progress-c.progress<4)target=Math.min(target,other.speed*.95);
-      }
-      c.speed+=(target-c.speed)*Math.min(1,dt*1.7);c.progress+=c.speed*dt;
-      let pose=cpuPose(c),dx=player.x-pose.x,dz=player.z-pose.z,d=Math.hypot(dx,dz);
-      if(d<2.1&&Math.abs(player.y-pose.y)<2){
-        let nx=d>.01?dx/d:1,nz=d>.01?dz/d:0,push=(2.1-d)*.65;
-        player.x+=nx*push;player.z+=nz*push;player.speed*=.83;
-      }
+    if(!raceView)return;
+    player=raceView.cars.find(c=>c.id===localId)||player;if(!player)return;
+    if(player.event&&player.event.seq!==eventSeq){
+      eventSeq=player.event.seq;
+      if(player.event.type==='impact'){
+        shakePower=Math.max(shakePower,player.event.strength);
+        if(player.event.wheel>=0)notify('Wheel lost! Drive slowly to the pit bay on the right after the start.');
+      }else if(player.event.type==='repair')notify('Car repaired. Back to racing!');
     }
-    let rank=1+cpus.filter(c=>c.progress>player.progress).length;
-    $('lap').textContent='LAP '+Math.min(settings.laps,player.lap+1)+' / '+settings.laps;
-    $('position').textContent='P '+rank+' / 4';$('speed').textContent=Math.round(player.speed*3.6);
-    $('gear').textContent=player.speed<1?'N':String(Math.min(8,1+Math.floor(player.speed/7)));
+    updateHud();
+    if(raceView.done&&!finished){finished=true;showPodium();}
   }
-  function finishRace(){
-    finished=true;paused=true;stopAudio();
-    let rank=1+cpus.filter(c=>c.progress>player.progress).length;
-    modal('finish','Race complete','Position '+rank+' of 4 · '+raceTime.toFixed(1)+' seconds',[
-      ['Track creator',()=>setMode('editor')],['Race again',startRace,true]]);
+  function showPodium(){
+    stopAudio();closeModal();podiumStart=performance.now();
+    let leaders=RaceSim.rank(raceView).slice(0,3);$('podiumNames').replaceChildren();
+    leaders.forEach((c,i)=>{
+      let el=document.createElement('div'),small=document.createElement('small'),b=document.createElement('b');
+      el.className='podium-name';small.textContent=['1ST','2ND','3RD'][i]+(c.finish===null?' · DNF':'');b.textContent=c.name;
+      el.append(small,b);$('podiumNames').append(el);
+    });
+    $('podiumAgain').textContent=room?'Back to rooms ↗':'Race again ↗';setMode('podium');
   }
+  $('podiumMenu').onclick=()=>{leaveRoom();setMode('menu');};
+  $('podiumAgain').onclick=()=>{if(room){leaveRoom();setMode('lobby');renderRooms();}else startRace();};
   function pauseRace(){
     if(mode!=='race'||finished)return;paused=true;stopAudio();
-    modal('pause','Race paused','Your circuit and race are paused.',[
+    if(room)modal('pause','Race controls paused','The online race continues while this panel is open.',[
+      ['Leave race',()=>{leaveRoom();setMode('menu');}],['Resume',()=>{paused=false;lastTime=0;},true]]);
+    else modal('pause','Race paused','Your circuit and race are paused.',[
       ['Track creator',()=>setMode('editor')],['Restart',startRace],['Resume',()=>{paused=false;lastTime=0;},true]]);
   }
   $('pause').onclick=pauseRace;
+  function leaveRoom(){if(room){let old=room;room=null;old.close();}}
+  function renderRooms(){
+    let root=$('roomContent');root.replaceChildren();
+    function paragraph(t){let p=document.createElement('p');p.textContent=t;root.append(p);}
+    function button(t,fn,primary=false){let b=document.createElement('button');b.className=primary?'primary compact':'secondary';b.textContent=t;b.onclick=fn;return b;}
+    function field(label,control){let l=document.createElement('label');l.className='room-field';l.append(label,control);root.append(l);return control;}
+    function select(options,value){let s=document.createElement('select');options.forEach(([v,t])=>s.add(new Option(t,v)));s.value=value;return s;}
+    function actions(...buttons){let a=document.createElement('div');a.className='room-buttons';a.append(...buttons);root.append(a);}
+    if(!room){
+      paragraph('Create a room and share its code, or join a friend using their code.');
+      let name=field('Your racer name',document.createElement('input'));name.maxLength=18;name.value=roomName;
+      name.oninput=()=>roomName=name.value;
+      let code=field('Room code',document.createElement('input'));code.maxLength=6;code.placeholder='ABC234';code.value=new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0,6)||'';
+      actions(button('Create room',()=>openRoom(true,name.value),true),button('Join room',()=>openRoom(false,name.value,code.value)));
+      return;
+    }
+    if(!room.members.length||(room.host&&!room.connected)){paragraph('Connecting to the room service…');return;}
+    let code=document.createElement('div');code.className='room-code';code.textContent=room.code;root.append(code);
+    actions(button('Copy invite link',async()=>{
+      let url=new URL(location.href);url.searchParams.set('room',room.code);url.hash='';
+      try{await navigator.clipboard.writeText(url.href);notify('Invite link copied.');}catch(_){notify('Room code: '+room.code);}
+    }));
+    let list=document.createElement('div');list.className='room-members';
+    room.members.forEach(m=>{let line=document.createElement('div'),n=document.createElement('span'),s=document.createElement('b');
+      line.className='room-member';n.textContent=m.name+(m.id==='host'?' · Host':'');s.textContent=m.ready?'READY':'WAITING';line.append(n,s);list.append(line);});
+    root.append(list);
+    if(room.host){
+      let cfg=room.config;
+      let choice=field('Circuit',select([['current','Current circuit'],['example','Example circuit']],cfg.choice||'current'));
+      let laps=field('Laps',select([['1','1'],['3','3'],['5','5']],String(cfg.laps)));
+      let difficulty=field('CPU difficulty',select(['Easy','Normal','Hard'].map(v=>[v,v]),cfg.difficulty));
+      let cpus=field('CPU opponents',select([0,1,2,3].map(v=>[String(v),String(v)]),String(cfg.cpus)));
+      let change=()=>{let chosen=choice.value==='example'?example():cfg.choice==='example'?data:cfg.track;
+        room.configure({track:chosen,choice:choice.value,laps:+laps.value,difficulty:difficulty.value,cpus:+cpus.value});};
+      [choice,laps,difficulty,cpus].forEach(el=>el.onchange=change);
+      paragraph('Scenery: '+(cfg.track.scene||'countryside'));
+      let start=button('Start race',()=>room.start(),true);start.disabled=!room.members.every(m=>m.ready)||room.members.length+cfg.cpus<2;actions(start);
+    }else{
+      let cfg=room.config;paragraph(cfg.laps+' laps · '+cfg.difficulty+' · '+cfg.cpus+' CPU · '+(cfg.track.scene||'countryside'));
+      let me=room.members.find(m=>m.id===room.id);actions(button(me?.ready?'Not ready':'Ready',()=>room.ready(!me?.ready),true));
+    }
+  }
+  function openRoom(host,name,code){
+    leaveRoom();roomName=String(name||'Racer').trim()||'Racer';
+    room=new RaceRoom({
+      change:()=>renderRooms(),
+      error:msg=>{leaveRoom();if(mode==='race'||mode==='podium'){closeModal();setMode('menu');}else renderRooms();notify(msg);},
+      start:(config,entries,id)=>{unlockAudio();beginRace(config,entries,id,true);}
+    });
+    if(host){
+      if(track.length<65||!data.checks.length){leaveRoom();notify('Create a valid circuit first.');return;}
+      room.create(roomName,{track:data,choice:'current',laps:settings.laps,difficulty:settings.difficulty,cpus:2});
+    }else room.join(code,roomName);
+    renderRooms();
+  }
+  $('online').onclick=()=>{setMode('lobby');renderRooms();};
+  $('lobbyBack').onclick=()=>{leaveRoom();setMode('menu');};
   function stopAudio(){if(gain&&audio)gain.gain.setTargetAtTime(0,audio.currentTime,.06);}
   function soundFrame(){
     if(!settings.sound||mode!=='race'||paused){stopAudio();return;}
@@ -355,10 +399,43 @@
     for(let event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,()=>keys.delete(key));
   });
   window.addEventListener('blur',()=>{keys.clear();if(mode==='race'&&!paused&&!finished)pauseRace();});
+  function carMesh(c){
+    if(c.wheels===15)return carMeshes[c.color%carMeshes.length]||carMeshes[0];
+    let key=c.color+':'+c.wheels;
+    if(!meshCache.has(key))meshCache.set(key,renderer.upload(E.car(RaceSim.colors[c.color%RaceSim.colors.length],c.wheels)));
+    return meshCache.get(key);
+  }
+  function confetti(t){
+    let canvas=$('confetti'),w=innerWidth,h=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
+    if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
+    let ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    let elapsed=(t-podiumStart)/1000;
+    for(let i=0;i<130;i++){
+      let x=((i*137.508)%1000)/1000*w+Math.sin(elapsed*1.6+i*3)*24;
+      let y=((i*73.71+elapsed*(65+i%7*12))%(h+50))-25;
+      ctx.save();ctx.translate(x,y);ctx.rotate(i+elapsed*(1+i%3));ctx.fillStyle=RaceSim.colors[i%6];ctx.fillRect(-3,-2,6,4);ctx.restore();
+    }
+  }
   function frame(t){
     let dt=lastTime?Math.min(.05,(t-lastTime)/1000):0;lastTime=t;
     if(mode==='editor'){if(boardDirty){drawBoard();boardDirty=false;}}
-    else if(renderer&&track.length){
+    else if(mode==='podium'&&renderer){
+      let leaders=RaceSim.rank(raceView).slice(0,3),cars=[];
+      let xs=[0,-4,4],ys=[1.42,.62,.17],elapsed=(t-podiumStart)/1000;
+      leaders.forEach((c,i)=>{
+        let d=driverMeshes[c.color%driverMeshes.length],x=xs[i],y=ys[i];
+        cars.push({mesh:d.body,x,y,z:0});
+        for(let side of [-1,1]){
+          let wave=matchMedia('(prefers-reduced-motion: reduce)').matches?0:Math.sin(elapsed*3+i)*.22;
+          let raised=i===0||side===(i===1?-1:1);
+          cars.push({mesh:d.arm,x:x+side*.27,y:y+1.39,z:0,roll:raised?side*(2.45+wave):side*.13});
+        }
+      });
+      let orbit=Math.sin(elapsed*.35)*.18;
+      renderer.render([Math.sin(orbit)*13,4.6+Math.sin(elapsed*.5)*.25,12],[0,1.5,0],podiumMesh,cars);
+      confetti(t);
+    }else if(renderer&&track.length&&mode!=='lobby'){
       updateWorld();let eye,target,cars;
       if(mode==='menu'){
         let p=E.at(track,data.start*track.length+3),yaw=Math.atan2(p.dx,p.dz),s=Math.sin(t*.00035)*.6;
@@ -375,27 +452,28 @@
         eye=[cx+Math.sin(orbit+.55)*size*.75*fit,size*.70*fit,cz+Math.cos(orbit+.55)*size*.75*fit];
         target=[cx,0,cz];let p=E.at(track,data.start*track.length-3);
         cars=[{x:p.x,y:p.y+.11,z:p.z,yaw:Math.atan2(p.dx,p.dz),mesh:carMeshes[0]}];
-        for(let ob of data.objects)if(ob.type==='gate'){
-          let q=E.at(track,ob.u*track.length);
-          cars.push({x:q.x,y:q.y+.14,z:q.z,yaw:Math.atan2(q.dx,q.dz),mesh:gateMesh});
-        }
-      }else if(mode==='race'&&player){
-        if(!paused)updateRace(dt);soundFrame();
+      }else if(mode==='race'){
+        if(!paused||room)updateRace(dt);
+        if(mode!=='race'||!player){requestAnimationFrame(frame);return;}
+        soundFrame();
+        let input=readInput(),steer=paused?0:input.steer;
+        steering+=(steer-steering)*Math.min(1,dt*8);wheelAngle+=(-steering*.95-wheelAngle)*Math.min(1,dt*10);
         let dx=Math.sin(player.yaw),dz=Math.cos(player.yaw);
         camY+=(player.y-camY)*Math.min(1,dt*5);
         let near=E.nearest(track,player.x,player.z).p,ahead=E.at(track,near.s+7);
-        let slope=clamp((ahead.y-near.y)/7,-.22,.22),shake=player.rumble?Math.sin(t*.055)*.018:0;
-        let aim=player.yaw-steering*.035;
-        eye=[player.x-dx*.30,camY+1.23+shake+Math.sin(t*.012)*Math.min(.009,player.speed*.0002),player.z-dz*.30];
+        let slope=clamp((ahead.y-near.y)/7,-.22,.22);
+        shakePower*=Math.exp(-dt*5);
+        let shake=settings.shake?(shakePower*.12+(player.rumble?.018:0)):0;
+        let sx=Math.sin(t*.071)*shake,sy=Math.cos(t*.089)*shake,aim=player.yaw-steering*.035;
+        eye=[player.x-dx*.30+sx,camY+1.23+sy,player.z-dz*.30];
         target=[eye[0]+Math.sin(aim)*10,eye[1]+slope*8-.18,eye[2]+Math.cos(aim)*10];
-        cars=cpus.map(cpuPose);
+        cars=(raceView?.cars||[]).filter(c=>c.id!==localId).map(c=>({x:c.x,y:c.y,z:c.z,yaw:c.yaw,mesh:carMesh(c)}));
         for(let ob of data.objects)if(ob.type==='gate'){
-          let p=E.at(track,ob.u*track.length),lane=gateLane(ob.u);
+          let p=E.at(track,ob.u*track.length),lane=Math.sin((raceView?.time||0)*1.8+ob.u*20)*(data.width/2-2);
           cars.push({x:p.x+p.dz*lane,y:p.y+.14,z:p.z-p.dx*lane,yaw:Math.atan2(p.dx,p.dz),mesh:gateMesh});
         }
-        if(eye)renderer.render(eye,target,world,cars,{cockpit,steer:wheelAngle,roll:steering*.045+shake});
-        drawInstruments();
-        requestAnimationFrame(frame);return;
+        renderer.render(eye,target,world,cars,{cockpit,steer:wheelAngle,roll:steering*.045+sx});
+        drawInstruments();requestAnimationFrame(frame);return;
       }
       if(eye)renderer.render(eye,target,world,cars);
     }
@@ -404,4 +482,5 @@
   window.addEventListener('resize',()=>{boardDirty=true;});
   try{let saved=JSON.parse(localStorage.getItem('track-builder-circuit'));if(valid(saved)){data=saved;checkpointManual=true;}}catch(_){}
   rebuild();setMode('menu');selectTool('draw');initRenderer();requestAnimationFrame(frame);
+  if(new URLSearchParams(location.search).has('room')){setMode('lobby');renderRooms();}
 })();
